@@ -11,6 +11,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -18,6 +21,7 @@ jobs:
         uses: conda-incubator/setup-miniconda@v4
         with:
           miniforge-version: latest
+          use-mamba: false
           environment-file: .github/conda-lock.yml
       - name: Fetch wheels
         run: pip wheel --no-deps --wheel-dir docs/assets/wheels/noarch --group wheels
@@ -31,7 +35,6 @@ jobs:
           key: jupyter-book-cache-${{ hashFiles('docs/_cache.dvc') }}
       - name: Update jcache
         if: steps.jcache.outputs.cache-hit != 'true'
-        shell: bash -el {0}
         run: dvc pull
         env:
           AWS_REGION: 'us-west-2'
@@ -39,7 +42,6 @@ jobs:
           AWS_SECRET_ACCESS_KEY: '${{ secrets.AWS_SECRET_ACCESS_KEY }}'
           AWS_SESSION_TOKEN: '${{ secrets.AWS_SESSION_TOKEN }}'
       - name: Build jupyter book
-        shell: bash -el {0}
         run: jupyter-book build -W -n docs
       - name: Fix ampersand escape
         run: find docs/_build/html -name '*.html' -print0 | xargs -0 sed -i 's/&amp;amp;/\&amp;/g'
