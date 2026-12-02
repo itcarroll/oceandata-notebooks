@@ -21,8 +21,8 @@ jobs:
         uses: conda-incubator/setup-miniconda@v4
         with:
           miniforge-version: latest
-          use-mamba: false
-          environment-file: .github/conda-lock.yml
+      - name: Install packages
+        run: conda install --yes --quiet --file .github/conda-lock.yml
       - name: Fetch wheels
         run: pip wheel --no-deps --wheel-dir docs/assets/wheels/noarch --group wheels
       - name: Index wheels
