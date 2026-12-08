@@ -2,6 +2,7 @@ name: Update website
 on:
   push:
     paths:
+      - .github/conda-lock.yml
       - .github/workflows/build-website.yaml
       - .github/workflows/update-website.yaml
       - docs/**
