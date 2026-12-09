@@ -32,7 +32,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}        
         run: |        
           BASEURL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
-          conda pypi index --base-url "$BASEURL" docs/assets/wheels 
+          conda pypi index --base-url "$BASEURL/wheels" docs/assets/wheels
       - name: Fetch jcache
         id: jcache
         uses: actions/cache@v5
