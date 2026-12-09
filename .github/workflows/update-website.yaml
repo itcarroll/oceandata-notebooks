@@ -10,6 +10,8 @@ on:
 jobs:
   call:
     uses: ./.github/workflows/build-website.yaml
+    permissions:
+      pages: read
     with:
       upload: &UPLOAD ${{ github.ref == 'refs/heads/main' || github.repository_owner != 'nasa' }}
     secrets: inherit
