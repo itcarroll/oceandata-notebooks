@@ -2,9 +2,10 @@ name: Update website
 on:
   push:
     paths:
-      - .github/conda-lock.yml
       - .github/workflows/build-website.yaml
       - .github/workflows/update-website.yaml
+      - .github/conda-lock.yml
+      - pyproject.toml
       - docs/**
 jobs:
   call:

@@ -11,6 +11,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      pages: read
     defaults:
       run:
         shell: bash -el {0}
@@ -26,7 +28,11 @@ jobs:
       - name: Fetch wheels
         run: pip wheel --no-deps --wheel-dir docs/assets/wheels/noarch --group wheels
       - name: Index wheels
-        run: conda pypi index docs/assets/wheels
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}        
+        run: |        
+          BASEURL=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.html_url')
+          conda pypi index --base-url "$BASEURL" docs/assets/wheels 
       - name: Fetch jcache
         id: jcache
         uses: actions/cache@v5
@@ -45,6 +51,8 @@ jobs:
         run: jupyter-book build -n docs
       - name: Fix ampersand escape
         run: find docs/_build/html -name '*.html' -print0 | xargs -0 sed -i 's/&amp;amp;/\&amp;/g'
+      # - name: Make executed notebooks
+      #   run: jcache notebook merge # HERE
       - name: Upload html
         if: ${{ inputs.upload }}
         uses: actions/upload-pages-artifact@v5
