@@ -15,6 +15,9 @@ on:
 jobs:
   build_and_push:
     runs-on: ubuntu-latest
+    concurrency:
+      group: container-image-${{ matrix.name }}
+      cancel-in-progress: false
     strategy:
       max-parallel: 1
       matrix:
@@ -50,7 +53,8 @@ jobs:
             repo2docker.ref=${{ github.ref }}
       - name: Build args
         run: |
-          echo "CACHE=$REGISTRY/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME:cache" >> "$GITHUB_ENV"
+          echo "CACHE=$REGISTRY/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME-buildcache:cache" >> "$GITHUB_ENV"
+          echo "LEGACY_CACHE=$REGISTRY/$GITHUB_REPOSITORY_OWNER/$IMAGE_NAME:cache" >> "$GITHUB_ENV"
           TAGS=($DOCKER_METADATA_OUTPUT_TAGS)
           echo "FIRST_TAG=${TAGS[0]}" >> "$GITHUB_ENV"
           TAGS=${TAGS[@]/#/--DockerEngine.extra_buildx_build_args=--tag=}
@@ -73,18 +77,65 @@ jobs:
       - name: Install repo2docker
         run: pip install jupyter-repo2docker
       - name: Run repo2docker
-        run: >
-          jupyter-repo2docker
-          --push
-          --no-run
-          --user-id 1000
-          --user-name jovyan
-          --subdir container
-          --image-name "$FIRST_TAG"
-          --target-repo-dir /srv/container
-          --appendix "$(cat container/appendix-${{ matrix.name }} container/appendix)"
-          --DockerEngine.extra_buildx_build_args=--cache-from="type=registry,ref=$CACHE"
-          --DockerEngine.extra_buildx_build_args=--cache-to="type=registry,ref=$CACHE,mode=max"
-          $TAGS
-          $LABELS
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            OUTPUT=--DockerEngine.extra_buildx_build_args=--load
+          else
+            OUTPUT=--push
+          fi
+          jupyter-repo2docker \
+          $OUTPUT \
+          --no-run \
+          --user-id 1000 \
+          --user-name jovyan \
+          --subdir container \
+          --image-name "$FIRST_TAG" \
+          --target-repo-dir /srv/container \
+          --appendix "$(cat container/appendix-${{ matrix.name }} container/appendix)" \
+          --DockerEngine.extra_buildx_build_args=--cache-from="type=registry,ref=$CACHE" \
+          --DockerEngine.extra_buildx_build_args=--cache-from="type=registry,ref=$LEGACY_CACHE" \
+          --DockerEngine.extra_buildx_build_args=--cache-to="type=registry,ref=$CACHE,mode=max" \
+          $TAGS \
+          $LABELS \
           $PWD
+      - name: Publish scheduled image
+        if: github.event_name == 'schedule'
+        run: |
+          IMAGE="${FIRST_TAG%:*}"
+          PREVIOUS="$IMAGE:last-built"
+          error_file="$(mktemp)"
+          if ! docker pull "$PREVIOUS" 2>"$error_file"; then
+            if ! grep -Eq 'manifest unknown|not found' "$error_file"; then
+              cat "$error_file" >&2
+              exit 1
+            fi
+            PREVIOUS="$IMAGE:latest"
+            if ! docker pull "$PREVIOUS" 2>"$error_file"; then
+              if ! grep -Eq 'manifest unknown|not found' "$error_file"; then
+                cat "$error_file" >&2
+                exit 1
+              fi
+              PREVIOUS=
+            fi
+          fi
+          rm "$error_file"
+          CURRENT_CONFIG="$(docker image inspect "$FIRST_TAG" | jq -S '.[0] | {Architecture, Os, Variant, RootFS, Config: (.Config | del(.Labels))}')"
+          PREVIOUS_CONFIG=
+          if [ -n "$PREVIOUS" ]; then
+            PREVIOUS_CONFIG="$(docker image inspect "$PREVIOUS" | jq -S '.[0] | {Architecture, Os, Variant, RootFS, Config: (.Config | del(.Labels))}')"
+          fi
+          if [ -n "$PREVIOUS" ] && [ "$PREVIOUS_CONFIG" = "$CURRENT_CONFIG" ]; then
+            SOURCE="$PREVIOUS"
+          else
+            docker push "$FIRST_TAG"
+            SOURCE="$FIRST_TAG"
+          fi
+          while IFS= read -r tag; do
+            docker buildx imagetools create --prefer-index=false --tag "$tag" "$SOURCE"
+          done <<< "$DOCKER_METADATA_OUTPUT_TAGS"
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:last-built" "$SOURCE"
+      - name: Record published image
+        if: github.event_name == 'push'
+        run: |
+          docker buildx imagetools create --prefer-index=false \
+            --tag "${FIRST_TAG%:*}:last-built" "$FIRST_TAG"
